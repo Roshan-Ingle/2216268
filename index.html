@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Instant GitHub Pages Deployer</title>
+  <!-- Pre-warm DNS + TLS to GitHub API on page load -->
+  <link rel="preconnect" href="https://api.github.com" crossorigin />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #131a26;
+      --border: #253045;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sub {
+      margin: 0 0 20px;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    input[type="password"], input[type="text"] {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    button.ghost:hover:not(:disabled) {
+      color: var(--text);
+      background: rgba(255,255,255,0.04);
+    }
+    .options {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .options label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 34px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      background: rgba(255,255,255,0.015);
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: rgba(59,130,246,0.08);
+    }
+    .dropzone strong { display: block; margin-bottom: 4px; font-size: 0.98rem; }
+    .dropzone span { font-size: 0.82rem; color: var(--muted); }
+    .status-box {
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      display: none;
+    }
+    .status-box.show { display: block; }
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 6px;
+    }
+    .steps li {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+    }
+    .steps li.done { color: var(--ok); }
+    .steps li.active { color: var(--text); font-weight: 600; }
+    .steps li.err { color: var(--err); }
+    .result {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: none;
+    }
+    .result.show { display: block; }
+    .url-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-top: 6px;
+    }
+    .url-row a {
+      flex: 1;
+      color: #60a5fa;
+      word-break: break-all;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .url-row a:hover { text-decoration: underline; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      margin-left: 6px;
+    }
+    .badge.building { background: rgba(245,158,11,0.18); color: var(--warn); }
+    .badge.live { background: rgba(34,197,94,0.18); color: var(--ok); }
+    .err-msg {
+      margin-top: 10px;
+      color: var(--err);
+      font-size: 0.82rem;
+      word-break: break-word;
+    }
+    .deploy-btn {
+      width: 100%;
+      margin-top: 12px;
+      display: none;
+    }
+    .deploy-btn.show { display: block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>⚡ Instant GitHub Pages Deployer</h1>
+    <p class="sub">Select any HTML file → auto-renames to <code>index.html</code> → random 7-digit repo → live Pages URL.</p>
+
+    <label for="pat">GitHub Personal Access Token (PAT)</label>
+    <div class="row">
+      <input id="pat" type="password" placeholder="ghp_... or github_pat_..." autocomplete="off" />
+      <button id="togglePat" type="button" class="ghost">Show</button>
+      <button id="clearPat" type="button" class="ghost">Clear</button>
+    </div>
+
+    <div class="options">
+      <label><input id="savePat" type="checkbox" checked /> Remember PAT locally</label>
+      <label><input id="autoDeploy" type="checkbox" checked /> Auto-deploy on file select</label>
+    </div>
+
+    <div id="dropzone" class="dropzone" tabindex="0">
+      <strong>Drop HTML file here or click to select</strong>
+      <span id="fileLabel">Accepts .html / .htm (uploaded as index.html)</span>
+      <input id="fileInput" type="file" accept=".html,.htm,text/html" hidden />
+    </div>
+
+    <button id="deployBtn" class="deploy-btn" type="button">Deploy Now</button>
+
+    <section id="statusBox" class="status-box">
+      <ul class="steps" id="steps">
+        <li id="step-repo"><span>1. Creating 7-digit repo</span><span class="ms"></span></li>
+        <li id="step-upload"><span>2. Uploading index.html</span><span class="ms"></span></li>
+        <li id="step-pages"><span>3. Enabling GitHub Pages</span><span class="ms"></span></li>
+      </ul>
+      <div id="errMsg" class="err-msg"></div>
+      <div id="result" class="result">
+        <div>
+          <strong>Site URL</strong>
+          <span id="cdnBadge" class="badge building">CDN building…</span>
+        </div>
+        <div class="url-row">
+          <a id="liveLink" href="#" target="_blank" rel="noopener noreferrer"></a>
+          <button id="copyBtn" type="button" class="ghost">Copy</button>
+        </div>
+        <div style="margin-top:6px; font-size:0.78rem; color:var(--muted);">
+          Repo: <a id="repoLink" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--muted);"></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const STORAGE_KEY = "gh_fast_pages_pat";
+
+    const patInput = $("pat");
+    const savePatChk = $("savePat");
+    const autoDeployChk = $("autoDeploy");
+    const dropzone = $("dropzone");
+    const fileInput = $("fileInput");
+    const fileLabel = $("fileLabel");
+    const deployBtn = $("deployBtn");
+    const statusBox = $("statusBox");
+    const errMsg = $("errMsg");
+    const resultDiv = $("result");
+    const liveLink = $("liveLink");
+    const repoLink = $("repoLink");
+    const cdnBadge = $("cdnBadge");
+
+    let selectedFile = null;
+    let isDeploying = false;
+    let activePollController = null;
+
+    // Load saved PAT
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) patInput.value = saved;
+
+    patInput.addEventListener("input", () => {
+      if (savePatChk.checked) {
+        const val = patInput.value.trim();
+        if (val) localStorage.setItem(STORAGE_KEY, val);
+        else localStorage.removeItem(STORAGE_KEY);
+      }
+    });
+
+    savePatChk.addEventListener("change", () => {
+      if (savePatChk.checked && patInput.value.trim()) {
+        localStorage.setItem(STORAGE_KEY, patInput.value.trim());
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    });
+
+    $("togglePat").addEventListener("click", () => {
+      const hidden = patInput.type === "password";
+      patInput.type = hidden ? "text" : "password";
+      $("togglePat").textContent = hidden ? "Hide" : "Show";
+    });
+
+    $("clearPat").addEventListener("click", () => {
+      patInput.value = "";
+      localStorage.removeItem(STORAGE_KEY);
+    });
+
+    $("copyBtn").addEventListener("click", async () => {
+      if (!liveLink.href) return;
+      await navigator.clipboard.writeText(liveLink.href);
+      $("copyBtn").textContent = "Copied!";
+      setTimeout(() => ($("copyBtn").textContent = "Copy"), 1200);
+    });
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("drag");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      if (e.dataTransfer.files?.length) handleFile(e.dataTransfer.files[0]);
+    });
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files?.length) handleFile(fileInput.files[0]);
+      fileInput.value = ""; // allow re-selecting same file
+    });
+
+    deployBtn.addEventListener("click", () => {
+      if (selectedFile) deploy(selectedFile);
+    });
+
+    function handleFile(file) {
+      const isHtml =
+        /\.html?$/i.test(file.name) ||
+        file.type === "text/html" ||
+        file.type === "";
+      if (!isHtml) {
+        alert("Please select an HTML file (.html or .htm).");
+        return;
+      }
+      selectedFile = file;
+      const kb = (file.size / 1024).toFixed(1);
+      fileLabel.textContent = `${file.name} (${kb} KB) → will upload as index.html`;
+
+      if (autoDeployChk.checked && patInput.value.trim()) {
+        deployBtn.classList.remove("show");
+        deploy(file);
+      } else {
+        deployBtn.classList.add("show");
+        if (!patInput.value.trim()) patInput.focus();
+      }
+    }
+
+    // Crypto-uniform random 7-digit string ("0000000" - "9999999")
+    function random7Digits() {
+      const buf = new Uint32Array(1);
+      const limit = 4290000000; // exact multiple of 10,000,000 below 2^32
+      let val;
+      do {
+        crypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= limit);
+      return String(val % 10000000).padStart(7, "0");
+    }
+
+    // Native C++ Base64 encoding off the JS string loop
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const out = reader.result;
+          const idx = out.indexOf(",");
+          resolve(idx === -1 ? "" : out.slice(idx + 1));
+        };
+        reader.onerror = () => reject(reader.error || new Error("File read failed"));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function ghFetch(url, options) {
+      const res = await fetch(url, { cache: "no-store", ...options });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch {}
+      if (!res.ok) {
+        const err = new Error(data?.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    function setStep(id, state, msText = "") {
+      const el = $(id);
+      el.className = state; // "", "active", "done", "err"
+      el.querySelector(".ms").textContent = msText;
+    }
+
+    async function deploy(file) {
+      if (isDeploying) return;
+      const pat = patInput.value.trim();
+      if (!pat) {
+        patInput.focus();
+        return;
+      }
+
+      if (activePollController) activePollController.abort();
+      isDeploying = true;
+      deployBtn.disabled = true;
+
+      statusBox.classList.add("show");
+      resultDiv.classList.remove("show");
+      errMsg.textContent = "";
+      setStep("step-repo", "active");
+      setStep("step-upload", "");
+      setStep("step-pages", "");
+
+      const headers = {
+        "Authorization": `Bearer ${pat}`,
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      };
+
+      const totalStart = performance.now();
+
+      try {
+        // Kick off Base64 encoding concurrently with repo creation
+        const base64Promise = readFileAsBase64(file);
+
+        // 1. Create empty repo with random 7-digit name (skip GET /user)
+        const t1 = performance.now();
+        let repoData = null;
+        let repoName = "";
+        for (let attempt = 0; attempt < 3; attempt++) {
+          repoName = random7Digits();
+          try {
+            repoData = await ghFetch("https://api.github.com/user/repos", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                name: repoName,
+                private: false,
+                auto_init: false,
+                has_issues: false,
+                has_projects: false,
+                has_wiki: false
+              })
+            });
+            break;
+          } catch (e) {
+            if (e.status === 422 && attempt < 2) continue; // rare 7-digit collision
+            throw e;
+          }
+        }
+        const owner = repoData.owner.login;
+        const branch = repoData.default_branch || "main";
+        setStep("step-repo", "done", `${Math.round(performance.now() - t1)} ms (${repoName})`);
+
+        // 2. Upload renamed index.html directly (creates branch & initial commit in 1 call)
+        setStep("step-upload", "active");
+        const t2 = performance.now();
+        const contentBase64 = await base64Promise;
+        const uploadDelays = [80, 160, 320, 600];
+        for (let i = 0; ; i++) {
+          try {
+            await ghFetch(`https://api.github.com/repos/${owner}/${repoName}/contents/index.html`, {
+              method: "PUT",
+              headers,
+              body: JSON.stringify({
+                message: "Deploy index.html",
+                content: contentBase64,
+                branch
+              })
+            });
+            break;
+          } catch (e) {
+            const retryable = [404, 409, 500, 502, 503].includes(e.status);
+            if (retryable && i < uploadDelays.length) {
+              await sleep(uploadDelays[i]);
+              continue;
+            }
+            throw e;
+          }
+        }
+        setStep("step-upload", "done", `${Math.round(performance.now() - t2)} ms`);
+
+        // 3. Enable GitHub Pages (legacy branch mode = fastest provisioning)
+        setStep("step-pages", "active");
+        const t3 = performance.now();
+        let pagesData;
+        const pagesDelays = [100, 250, 500];
+        for (let i = 0; ; i++) {
+          try {
+            pagesData = await ghFetch(`https://api.github.com/repos/${owner}/${repoName}/pages`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                build_type: "legacy",
+                source: { branch, path: "/" }
+              })
+            });
+            break;
+          } catch (e) {
+            const retryable = [404, 409].includes(e.status);
+            if (retryable && i < pagesDelays.length) {
+              await sleep(pagesDelays[i]);
+              continue;
+            }
+            throw e;
+          }
+        }
+        const totalMs = Math.round(performance.now() - totalStart);
+        setStep("step-pages", "done", `${Math.round(performance.now() - t3)} ms (Total: ${totalMs} ms)`);
+
+        const pagesUrl = pagesData?.html_url || `https://${owner}.github.io/${repoName}/`;
+        liveLink.href = pagesUrl;
+        liveLink.textContent = pagesUrl;
+        repoLink.href = repoData.html_url;
+        repoLink.textContent = `${owner}/${repoName}`;
+        cdnBadge.className = "badge building";
+        cdnBadge.textContent = "CDN building…";
+        resultDiv.classList.add("show");
+
+        // Poll asynchronously until GitHub's CDN finishes building
+        pollUntilLive(owner, repoName, headers);
+      } catch (err) {
+        const active = document.querySelector("#steps li.active");
+        if (active) active.className = "err";
+        errMsg.textContent = `Error: ${err.message}`;
+      } finally {
+        isDeploying = false;
+        deployBtn.disabled = false;
+      }
+    }
+
+    async function pollUntilLive(owner, repo, headers) {
+      activePollController = new AbortController();
+      const { signal } = activePollController;
+
+      for (let i = 0; i < 40; i++) {
+        if (signal.aborted) return;
+        await sleep(1500);
+        if (signal.aborted) return;
+        try {
+          const info = await ghFetch(`https://api.github.com/repos/${owner}/${repo}/pages`, {
+            headers,
+            signal
+          });
+          if (info.status === "built") {
+            cdnBadge.className = "badge live";
+            cdnBadge.textContent = "Live!";
+            return;
+          }
+          if (info.status === "errored") {
+            cdnBadge.textContent = "Build error";
+            return;
+          }
+        } catch {
+          // Ignore transient polling errors
+        }
+      }
+      cdnBadge.textContent = "Check URL (build taking longer)";
+    }
+  </script>
+</body>
+</html>
